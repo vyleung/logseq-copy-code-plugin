@@ -39,9 +39,7 @@ const copied_icon = `<svg id="copied-icon" xmlns="http://www.w3.org/2000/svg" cl
 let code_blocks;
 let code_block_uuid;
 let code_block_parent;
-let inline_codes;
-let inline_code_uuid;
-let prefix;
+const inlineCodeSelector = ":is(.content, .ls-block, .property-value-content, #main-content-container) code:not(pre code, .CodeMirror code, .code-editor code)";
 
 const main = async () => {
   console.log("logseq-copy-code-plugin loaded");
@@ -53,6 +51,7 @@ const main = async () => {
 
   // ref for mutation observer: https://github.com/xxchan/logseq-deadline-countdown/blob/a6cd2265b3f52d708341b47fca6e747c5c1506f8/index.js#L25-L44
   const mutation_observer = new MutationObserver((mutations) => {
+    let hasInlineCode = false;
     for (const mutation of mutations) {
       for (const added_node of mutation.addedNodes) {
         if (added_node.querySelectorAll) {
@@ -62,13 +61,12 @@ const main = async () => {
             insertCopyCodeButton_CodeBlock();
           }
           // after exiting edit mode, insert the copy copy button next to inline code
-          const inline_code_text = added_node.querySelectorAll(".content :not(pre) > code");
-          for (const text of inline_code_text) {
-            insertCopyCodeButton_InlineCode();
-          }
+          hasInlineCode ||= added_node.matches?.(inlineCodeSelector) ||
+            Boolean(added_node.querySelector(inlineCodeSelector));
         }
       }
     }
+    if (hasInlineCode) insertCopyCodeButton_InlineCode();
   });
   mutation_observer.observe(parent.document.body, {
     childList: true,
@@ -84,23 +82,14 @@ const main = async () => {
 
     // for each code block, get the uuid of the block that it's in
     code_blocks.forEach(code_block => {
-      // for plugin dev
-      if (code_block.parentElement.offsetParent.offsetParent.offsetParent.classList.contains("ls-block")) {
-        code_block_uuid = code_block.parentElement.offsetParent.offsetParent.offsetParent.classList[1];
-
-        // .extensions__code
-        code_block_parent = code_block.parentElement.offsetParent;
-      }
-      // for plugin prod
-      else if (code_block.parentElement.offsetParent.offsetParent.classList.contains("ls-block")) {
-        code_block_uuid = code_block.parentElement.offsetParent.offsetParent.classList[1];
-
-        // .extensions__code
-        code_block_parent = code_block.parentElement.offsetParent;
-      }
-      else {
+      // find the block and .extensions__code with closest(): offsetParent is null for a code block that is not rendered (e.g. inside display: none)
+      const code_block_block = code_block.closest(".ls-block");
+      code_block_parent = code_block.closest(".extensions__code");
+      if (!code_block_block || !code_block_parent) {
         console.log("logseq-copy-code-plugin: ERROR - Cannot find code block's uuid");
+        return;
       }
+      code_block_uuid = code_block_block.classList[1];
       
       // add an ID (that's the ID of the textarea that contains the content of the code block) to div.extensions__code to differentiate multiple code blocks within one block
       code_block_parent.id = `copy-code-${code_block.id}`;
@@ -132,25 +121,13 @@ const main = async () => {
   insertCopyCodeButton_CodeBlock();
 
   function insertCopyCodeButton_InlineCode() {
-    inline_codes = parent.document.querySelectorAll(".content :not(pre) > code");
+    const inline_codes = parent.document.querySelectorAll(inlineCodeSelector);
 
     // for each inline code, get the uuid of the block that it's in
     inline_codes.forEach(inline_code => { 
       if (inline_code.id == "") {
         // generate a string w/ 7 random letters and numbers as the prefix for the inline code's id
-        prefix = `copy-code-${(Math.random() + 1).toString(36).substring(5)}-prefix`;
-
-        // for plugin dev
-        if (inline_code.parentElement.offsetParent.parentElement.parentElement.classList.contains("ls-block") && inline_code.parentElement.classList.contains("inline")) {
-          inline_code_uuid = inline_code.parentElement.offsetParent.parentElement.parentElement.classList[1];
-        }
-        // for plugin prod
-        else if (inline_code.parentElement.offsetParent.classList.contains("ls-block") && inline_code.parentElement.classList.contains("inline")) {
-          inline_code_uuid = inline_code.parentElement.offsetParent.classList[1];
-        }
-
-        // add an ID to differentiate multiple inline code within one block
-        inline_code.id = `${prefix}-${inline_code_uuid}`;
+        inline_code.id = `copy-code-${(Math.random() + 1).toString(36).substring(5)}-prefix`;
 
         // insert copy code button
         logseq.provideUI({
@@ -190,24 +167,10 @@ const main = async () => {
             #${inline_code.id}-button {
               display: none;
             }
-          `)
-          // hovering over an inline code shows a copy code button; leaving the code hides the button
-          parent.document.getElementById(`${inline_code.id}`).addEventListener("mouseover", function () {
-            if (parent.document.getElementById(`${inline_code.id}-button`) != "null") {
-              parent.document.getElementById(`${inline_code.id}-button`).style.display = "inline-flex";
+            #${inline_code.id}:hover #${inline_code.id}-button {
+              display: inline-flex;
             }
-            else {
-              console.log("logseq-copy-code-plugin: ERROR - Cannot find inline code (A)");
-            }
-          });
-          parent.document.getElementById(`${inline_code.id}`).addEventListener("mouseout", function () {
-            if (parent.document.getElementById(`${inline_code.id}-button`) != "null") {
-              parent.document.getElementById(`${inline_code.id}-button`).style.display = "none";
-            }
-            else {
-              console.log("logseq-copy-code-plugin: ERROR - Cannot find inline code (B)");
-            }
-          });
+          `);
         }
       }
     });
